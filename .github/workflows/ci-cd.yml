@@ -1,4 +1,3 @@
-
 name: CI-CD Pipeline
 
 on:
@@ -11,13 +10,28 @@ permissions:
   contents: read
   packages: write
 
-# -------------------------
-# 1. BUILD
-# -------------------------
 jobs:
+
+  # -------------------------
+  # 1. BUILD
+  # -------------------------
   maven-build:
     name: Maven Build
     runs-on: ubuntu-latest
+
+    services:
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: root
+          MYSQL_DATABASE: ml_registry
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -uroot -proot"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=10
 
     steps:
       - name: Checkout repository
@@ -31,6 +45,10 @@ jobs:
           cache: maven
 
       - name: Build and test
+        env:
+          DB_PASSWORD: root
+          SPRING_DATASOURCE_URL: jdbc:mysql://127.0.0.1:3306/ml_registry
+          SPRING_DATASOURCE_USERNAME: root
         run: mvn -B clean verify
 
       - name: Upload JAR
@@ -98,12 +116,16 @@ jobs:
           docker compose up -d --no-build
 
       - name: Test deployed API
+        env:
+          DB_PASSWORD: ${{ secrets.DB_PASSWORD }}
+          COMPOSE_PROJECT_NAME: mlregistry
+          APP_IMAGE: ghcr.io/${{ github.repository }}:${{ github.sha }}
         run: |
           for i in $(seq 1 30); do
             if docker run --rm \
               --network mlregistry_default \
               curlimages/curl:8.12.1 \
-              -fsS http://app:8081/api/users; then
+              -fsS http://app:8080/api/users; then
               echo "API deployed and responding successfully"
               exit 0
             fi
